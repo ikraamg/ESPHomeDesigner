@@ -22,6 +22,7 @@ CONF_PAGES = "pages"
 SERVICE_SET_PAGE = "set_page"
 SERVICE_NEXT_PAGE = "next_page"
 SERVICE_PREV_PAGE = "prev_page"
+SERVICE_SEND_TO_TRMNL = "send_to_trmnl"
 
 # HTTP API paths (joined with /api/)
 API_BASE_PATH = f"/api/{DOMAIN}"

@@ -38,6 +38,7 @@ except Exception:  # noqa: BLE001
 
 
 def _get_font(size: int | None) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Get a font of the specified size."""
     if not size:
         return DEFAULT_FONT
     try:
@@ -47,17 +48,36 @@ def _get_font(size: int | None) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def _get_state(hass: HomeAssistant, entity_id: str | None) -> State | None:
+    """Get the state of an entity."""
     if not entity_id:
         return None
     return hass.states.get(entity_id)
 
 
-def _draw_text_centered(draw: ImageDraw.ImageDraw, box: Tuple[int, int, int, int], text: str, font) -> None:
+def _get_text_size(draw: ImageDraw.ImageDraw, text: str, font) -> Tuple[int, int]:
+    """Get text size, compatible with both old and new PIL versions."""
+    try:
+        # PIL >= 10.0.0
+        bbox = draw.textbbox((0, 0), text, font=font)
+        return bbox[2] - bbox[0], bbox[3] - bbox[1]
+    except AttributeError:
+        # PIL < 10.0.0
+        return draw.textsize(text, font=font)
+
+
+def _draw_text_centered(
+    draw: ImageDraw.ImageDraw,
+    box: Tuple[int, int, int, int],
+    text: str,
+    font,
+    fill: int = 0,
+) -> None:
+    """Draw text centered within a bounding box."""
     x1, y1, x2, y2 = box
-    w, h = draw.textsize(text, font=font)
+    w, h = _get_text_size(draw, text, font)
     x = x1 + (x2 - x1 - w) / 2
     y = y1 + (y2 - y1 - h) / 2
-    draw.text((x, y), text, fill=0, font=font)
+    draw.text((x, y), text, fill=fill, font=font)
 
 
 def _draw_widget_sensor(
@@ -65,6 +85,7 @@ def _draw_widget_sensor(
     draw: ImageDraw.ImageDraw,
     w_cfg: WidgetConfig,
 ) -> None:
+    """Draw a sensor widget showing entity value."""
     state = _get_state(hass, w_cfg.entity_id)
     x1, y1 = w_cfg.x, w_cfg.y
     x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
@@ -83,7 +104,7 @@ def _draw_widget_sensor(
     value = state.state
     unit = state.attributes.get("unit_of_measurement", "")
 
-    # Format value (simple)
+    # Format value
     try:
         decimals = int(w_cfg.props.get("decimals", 1))
         fval = float(value)
@@ -101,7 +122,7 @@ def _draw_widget_sensor(
 
     # Value
     text = f"{value_str}{unit}"
-    vw, vh = draw.textsize(text, font=font)
+    vw, vh = _get_text_size(draw, text, font)
     vx = min(x1 + 4, x2 - vw - 2)
     draw.text((vx, value_y - vh / 2), text, fill=0, font=font)
 
@@ -110,6 +131,7 @@ def _draw_widget_label(
     draw: ImageDraw.ImageDraw,
     w_cfg: WidgetConfig,
 ) -> None:
+    """Draw a simple text label widget."""
     x1, y1 = w_cfg.x, w_cfg.y
     x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
     text = w_cfg.title or w_cfg.props.get("text", "") or ""
@@ -124,29 +146,25 @@ def _draw_widget_clock(
     draw: ImageDraw.ImageDraw,
     w_cfg: WidgetConfig,
 ) -> None:
-    # Use HA's time, falling back to system if needed.
-    now = hass.states.get("sensor.time")  # optional; for simplicity
+    """Draw a clock widget showing time and date."""
+    from datetime import datetime
+
+    now_state = hass.states.get("sensor.time")
     x1, y1 = w_cfg.x, w_cfg.y
-    x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
 
     font_time = _get_font(int(w_cfg.props.get("time_font_size", 28)))
     font_date = _get_font(int(w_cfg.props.get("date_font_size", 16)))
 
-    if now:
-        time_str = now.state
+    if now_state:
+        time_str = now_state.state
     else:
-        from datetime import datetime
-
         time_str = datetime.now().strftime("%H:%M")
-
-    # Date from system since no specific entity is enforced
-    from datetime import datetime
 
     date_str = datetime.now().strftime("%a, %b %d")
 
     # Time top, date below
-    tw, th = draw.textsize(time_str, font=font_time)
-    dw, dh = draw.textsize(date_str, font=font_date)
+    tw, th = _get_text_size(draw, time_str, font_time)
+    dw, dh = _get_text_size(draw, date_str, font_date)
 
     cx = x1 + (w_cfg.width - tw) / 2
     cy = y1 + (w_cfg.height - (th + dh + 4)) / 2
@@ -155,36 +173,95 @@ def _draw_widget_clock(
     draw.text((x1 + (w_cfg.width - dw) / 2, cy + th + 4), date_str, fill=0, font=font_date)
 
 
-def _draw_widget_list(
+def _draw_widget_rectangle(
+    draw: ImageDraw.ImageDraw,
+    w_cfg: WidgetConfig,
+) -> None:
+    """Draw a rectangle shape."""
+    x1, y1 = w_cfg.x, w_cfg.y
+    x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
+
+    fill_enabled = w_cfg.props.get("fill", False)
+    border_width = int(w_cfg.props.get("border_width", 1))
+
+    if fill_enabled:
+        fill_color = 128  # Gray fill
+        draw.rectangle((x1, y1, x2, y2), fill=fill_color, outline=0, width=border_width)
+    else:
+        draw.rectangle((x1, y1, x2, y2), outline=0, width=border_width)
+
+
+def _draw_widget_circle(
+    draw: ImageDraw.ImageDraw,
+    w_cfg: WidgetConfig,
+) -> None:
+    """Draw a circle/ellipse shape."""
+    x1, y1 = w_cfg.x, w_cfg.y
+    x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
+
+    fill_enabled = w_cfg.props.get("fill", False)
+    border_width = int(w_cfg.props.get("border_width", 1))
+
+    if fill_enabled:
+        fill_color = 128
+        draw.ellipse((x1, y1, x2, y2), fill=fill_color, outline=0, width=border_width)
+    else:
+        draw.ellipse((x1, y1, x2, y2), outline=0, width=border_width)
+
+
+def _draw_widget_line(
+    draw: ImageDraw.ImageDraw,
+    w_cfg: WidgetConfig,
+) -> None:
+    """Draw a line from widget origin to opposite corner."""
+    x1, y1 = w_cfg.x, w_cfg.y
+    x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
+    stroke_width = int(w_cfg.props.get("stroke_width", 1))
+    draw.line((x1, y1, x2, y2), fill=0, width=stroke_width)
+
+
+def _draw_widget_progress_bar(
     hass: HomeAssistant,
     draw: ImageDraw.ImageDraw,
     w_cfg: WidgetConfig,
 ) -> None:
+    """Draw a progress bar based on entity value."""
     state = _get_state(hass, w_cfg.entity_id)
-    x = w_cfg.x + 4
-    y = w_cfg.y + 4
-    max_y = w_cfg.y + w_cfg.height - 4
+    x1, y1 = w_cfg.x, w_cfg.y
+    x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
 
-    font = _get_font(int(w_cfg.props.get("font_size", 14)))
-    line_height = font.size + 4 if hasattr(font, "size") else 18
+    # Get min/max range
+    min_val = float(w_cfg.props.get("min", 0))
+    max_val = float(w_cfg.props.get("max", 100))
 
-    items = []
-
+    # Get current value
+    current = min_val
     if state:
-        # If it's a string, split by newline; if list-like, iterate.
-        if isinstance(state.state, str):
-            # If it looks like CSV or newline separated, split.
-            text = state.state.strip()
-            if "\n" in text:
-                items = [line.strip() for line in text.splitlines() if line.strip()]
-            else:
-                items = [text]
-        elif isinstance(state.state, (list, tuple)):
-            items = [str(v) for v in state.state]
+        try:
+            current = float(state.state)
+        except (ValueError, TypeError):
+            pass
+
+    # Calculate fill percentage
+    if max_val > min_val:
+        pct = (current - min_val) / (max_val - min_val)
+        pct = max(0, min(1, pct))
     else:
-        placeholder = w_cfg.props.get("placeholder", "")
-        if placeholder:
-            items = [placeholder]
+        pct = 0
+
+    # Draw background
+    draw.rectangle((x1, y1, x2, y2), outline=0, width=1)
+
+    # Draw filled portion
+    fill_width = int((x2 - x1 - 4) * pct)
+    if fill_width > 0:
+        draw.rectangle((x1 + 2, y1 + 2, x1 + 2 + fill_width, y2 - 2), fill=0)
+
+
+def render_page(
+    hass: HomeAssistant,
+    device: DeviceConfig,
+    page: PageConfig,
 ) -> bytes:
     """
     Render a single page to PNG bytes.
@@ -193,13 +270,18 @@ def _draw_widget_list(
     - Draws each widget based on its type.
     - Returns PNG bytes suitable for direct response to the device.
     """
+    # Get dimensions from device orientation
+    if device.orientation == "portrait":
+        width, height = IMAGE_HEIGHT, IMAGE_WIDTH
+    else:
+        width, height = IMAGE_WIDTH, IMAGE_HEIGHT
 
-    # Base white canvas, 1-channel (L) for grayscale. E-ink can dither this.
-    image = Image.new("L", (IMAGE_WIDTH, IMAGE_HEIGHT), color=255)
+    # Base white canvas, 1-channel (L) for grayscale
+    image = Image.new("L", (width, height), color=255)
     draw = ImageDraw.Draw(image)
 
     # Optional: draw a subtle border
-    draw.rectangle((0, 0, IMAGE_WIDTH - 1, IMAGE_HEIGHT - 1), outline=0)
+    draw.rectangle((0, 0, width - 1, height - 1), outline=0)
 
     for w_cfg in page.widgets:
         # Ensure widget is in bounds
@@ -208,7 +290,29 @@ def _draw_widget_list(
         wtype = (w_cfg.type or "label").lower()
 
         try:
-            if wtype == "sensor":
+            if wtype in ("sensor", "sensor_text"):
+                _draw_widget_sensor(hass, draw, w_cfg)
+            elif wtype in ("label", "text"):
+                _draw_widget_label(draw, w_cfg)
+            elif wtype in ("clock", "datetime"):
+                _draw_widget_clock(hass, draw, w_cfg)
+            elif wtype == "shape_rect":
+                _draw_widget_rectangle(draw, w_cfg)
+            elif wtype == "shape_circle":
+                _draw_widget_circle(draw, w_cfg)
+            elif wtype == "line":
+                _draw_widget_line(draw, w_cfg)
+            elif wtype == "progress_bar":
+                _draw_widget_progress_bar(hass, draw, w_cfg)
+            else:
+                # Fallback: draw a placeholder rectangle with type name
+                x1, y1 = w_cfg.x, w_cfg.y
+                x2, y2 = x1 + w_cfg.width, y1 + w_cfg.height
+                draw.rectangle((x1, y1, x2, y2), outline=0, width=1)
+                _draw_text_centered(draw, (x1, y1, x2, y2), wtype, DEFAULT_FONT_SMALL)
+        except Exception as exc:
+            _LOGGER.warning(
+                "Error drawing widget %s on device %s: %s",
                 w_cfg.id,
                 device.device_id,
                 exc,

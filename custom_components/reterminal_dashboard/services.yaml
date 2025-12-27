@@ -43,3 +43,27 @@ prev_page:
       example: "reterminal_e1001"
       selector:
         text:
+
+send_to_trmnl:
+  name: Send to TRMNL
+  description: >
+    Render and send dashboard pages to TRMNL devices via webhook.
+    Each device has its own schedule interval (e.g., 5 min, 30 min, 1 hour).
+    Call this service frequently (e.g., every minute) - it only sends when each device's interval has elapsed.
+    Use force=true for manual "Send Now" that bypasses schedule timing.
+  fields:
+    device_id:
+      name: Device ID
+      description: Optional - specific device to send. If omitted, checks all TRMNL-enabled devices.
+      required: false
+      example: "reterminal_e1001"
+      selector:
+        text:
+    force:
+      name: Force Send
+      description: Bypass schedule timing and send immediately (for manual "Send Now" button).
+      required: false
+      default: false
+      example: true
+      selector:
+        boolean:

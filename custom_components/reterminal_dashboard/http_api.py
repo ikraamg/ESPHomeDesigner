@@ -835,6 +835,227 @@ class ReTerminalRssProxyView(HomeAssistantView):
         )
 
 
+class ReTerminalTrmnlSendView(HomeAssistantView):
+    """Send rendered page to TRMNL webhook.
+
+    This endpoint:
+    1. Renders the current page to PNG
+    2. Applies Floyd-Steinberg dithering optimized for e-ink
+    3. POSTs the image to the configured TRMNL webhook URL
+    """
+
+    url = f"{API_BASE_PATH}/trmnl/send"
+    name = "api:reterminal_dashboard_trmnl_send"
+    requires_auth = False
+    cors_allowed = True
+
+    def __init__(self, hass: HomeAssistant, storage: DashboardStorage) -> None:
+        self.hass = hass
+        self.storage = storage
+
+    async def post(self, request) -> Any:
+        """Render current page and send to TRMNL webhook."""
+        import aiohttp
+        from .renderer import render_page
+        from .dithering import process_image
+
+        # Get optional layout_id from body, otherwise use default
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+
+        layout_id = body.get("layout_id")
+        page_index = body.get("page_index")
+
+        # Get the device/layout
+        if layout_id:
+            device = self.storage.get_device(layout_id)
+        else:
+            device = await self.storage.async_get_default_device()
+
+        if not device:
+            return self._json(
+                {"error": "no_layout", "message": "No layout found"},
+                status_code=HTTPStatus.NOT_FOUND,
+            )
+
+        # Check TRMNL configuration
+        if not device.trmnl_webhook_url:
+            return self._json(
+                {"error": "no_webhook", "message": "TRMNL webhook URL not configured"},
+                status_code=HTTPStatus.BAD_REQUEST,
+            )
+
+        # Determine which page to render
+        if page_index is not None:
+            try:
+                page_index = int(page_index)
+            except (TypeError, ValueError):
+                page_index = device.current_page
+        else:
+            page_index = device.current_page
+
+        if page_index < 0 or page_index >= len(device.pages):
+            page_index = 0
+
+        page = device.pages[page_index]
+
+        try:
+            # Render the page to PNG
+            png_bytes = render_page(self.hass, device, page)
+
+            # Apply dithering
+            dithered_bytes = process_image(
+                image_bytes=png_bytes,
+                method=device.trmnl_dithering_method,
+                palette=device.trmnl_palette,
+                black_level=device.trmnl_black_level,
+                white_level=device.trmnl_white_level,
+                invert=device.trmnl_invert,
+                output_format="png",
+            )
+
+            # Send to TRMNL webhook
+            headers = {
+                "Content-Type": "image/png",
+            }
+            if device.trmnl_api_key:
+                headers["Authorization"] = f"Bearer {device.trmnl_api_key}"
+
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    device.trmnl_webhook_url,
+                    data=dithered_bytes,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=30),
+                ) as resp:
+                    if resp.status >= 400:
+                        error_text = await resp.text()
+                        _LOGGER.error(
+                            "TRMNL webhook failed: %d - %s",
+                            resp.status,
+                            error_text[:200],
+                        )
+                        return self._json(
+                            {
+                                "error": "webhook_failed",
+                                "status": resp.status,
+                                "message": error_text[:200],
+                            },
+                            status_code=HTTPStatus.BAD_GATEWAY,
+                        )
+
+                    return self._json({
+                        "success": True,
+                        "message": "Image sent to TRMNL",
+                        "layout_id": device.device_id,
+                        "page_index": page_index,
+                        "page_name": page.name,
+                        "webhook_status": resp.status,
+                    })
+
+        except aiohttp.ClientError as e:
+            _LOGGER.error("TRMNL webhook connection error: %s", e)
+            return self._json(
+                {"error": "connection_failed", "message": str(e)},
+                status_code=HTTPStatus.BAD_GATEWAY,
+            )
+        except Exception as e:
+            _LOGGER.exception("TRMNL send failed: %s", e)
+            return self._json(
+                {"error": "render_failed", "message": str(e)},
+                status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    def _json(self, data: Any, status_code: int = HTTPStatus.OK):
+        return web.Response(
+            body=json_dumps(data),
+            status=status_code,
+            content_type="application/json",
+        )
+
+
+class ReTerminalTrmnlPreviewView(HomeAssistantView):
+    """Preview dithered image without sending to TRMNL.
+
+    Returns the dithered PNG for preview in the editor.
+    """
+
+    url = f"{API_BASE_PATH}/trmnl/preview"
+    name = "api:reterminal_dashboard_trmnl_preview"
+    requires_auth = False
+    cors_allowed = True
+
+    def __init__(self, hass: HomeAssistant, storage: DashboardStorage) -> None:
+        self.hass = hass
+        self.storage = storage
+
+    async def get(self, request) -> Any:
+        """Render and dither current page, return as PNG."""
+        from .renderer import render_page
+        from .dithering import process_image
+
+        layout_id = request.query.get("layout_id")
+        page_index_str = request.query.get("page_index")
+
+        # Get the device/layout
+        if layout_id:
+            device = self.storage.get_device(layout_id)
+        else:
+            device = await self.storage.async_get_default_device()
+
+        if not device:
+            return web.Response(
+                text="No layout found",
+                status=HTTPStatus.NOT_FOUND,
+            )
+
+        # Determine which page to render
+        page_index = device.current_page
+        if page_index_str:
+            try:
+                page_index = int(page_index_str)
+            except (TypeError, ValueError):
+                pass
+
+        if page_index < 0 or page_index >= len(device.pages):
+            page_index = 0
+
+        page = device.pages[page_index]
+
+        try:
+            # Render the page to PNG
+            png_bytes = render_page(self.hass, device, page)
+
+            # Apply dithering with device settings
+            dithered_bytes = process_image(
+                image_bytes=png_bytes,
+                method=device.trmnl_dithering_method,
+                palette=device.trmnl_palette,
+                black_level=device.trmnl_black_level,
+                white_level=device.trmnl_white_level,
+                invert=device.trmnl_invert,
+                output_format="png",
+            )
+
+            return web.Response(
+                body=dithered_bytes,
+                status=HTTPStatus.OK,
+                content_type="image/png",
+                headers={
+                    "Cache-Control": "no-cache",
+                },
+            )
+
+        except Exception as e:
+            _LOGGER.exception("TRMNL preview failed: %s", e)
+            return web.Response(
+                text=f"Preview failed: {e}",
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+
 async def async_register_http_views(hass: HomeAssistant, storage: DashboardStorage) -> None:
     """Register all HTTP views for this integration."""
 
@@ -856,7 +1077,11 @@ async def async_register_http_views(hass: HomeAssistant, storage: DashboardStora
     hass.http.register_view(ReTerminalHardwareListView(hass))
     hass.http.register_view(ReTerminalHardwareUploadView(hass))
 
+    # TRMNL Integration endpoints
+    hass.http.register_view(ReTerminalTrmnlSendView(hass, storage))
+    hass.http.register_view(ReTerminalTrmnlPreviewView(hass, storage))
+
     _LOGGER.debug(
-        "reterminal_dashboard: HTTP API views registered at %s (layout, layouts, import_snippet, entities, test, image_proxy, rss_proxy)",
+        "reterminal_dashboard: HTTP API views registered at %s (layout, layouts, import_snippet, entities, test, image_proxy, rss_proxy, trmnl)",
         API_BASE_PATH,
     )

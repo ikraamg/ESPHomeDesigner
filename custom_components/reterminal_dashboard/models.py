@@ -264,6 +264,21 @@ class DeviceConfig:
     daily_refresh_enabled: bool = False
     daily_refresh_time: str = "08:00"
 
+    # TRMNL Integration Settings
+    trmnl_enabled: bool = False
+    trmnl_webhook_url: Optional[str] = None
+    trmnl_api_key: Optional[str] = None
+    trmnl_dithering_method: str = "floyd-steinberg"  # floyd-steinberg, none
+    trmnl_palette: str = "gray-4"  # bw, gray-4, gray-16, gray-256
+    trmnl_black_level: int = 0  # 0-100
+    trmnl_white_level: int = 100  # 0-100
+    trmnl_invert: bool = False
+
+    # TRMNL Schedule Settings (per-device scheduling)
+    trmnl_schedule_enabled: bool = False
+    trmnl_schedule_interval: int = 5  # minutes between sends
+    trmnl_last_sent: Optional[str] = None  # ISO timestamp of last successful send
+
     def ensure_pages(self, min_pages: int = DEFAULT_PAGES) -> None:
         """Ensure at least min_pages exist; add simple default pages if missing."""
         if not self.pages:
@@ -328,6 +343,19 @@ class DeviceConfig:
             "no_refresh_end_hour": self.no_refresh_end_hour,
             "daily_refresh_enabled": self.daily_refresh_enabled,
             "daily_refresh_time": self.daily_refresh_time,
+            # TRMNL Integration
+            "trmnl_enabled": self.trmnl_enabled,
+            "trmnl_webhook_url": self.trmnl_webhook_url,
+            "trmnl_api_key": self.trmnl_api_key,
+            "trmnl_dithering_method": self.trmnl_dithering_method,
+            "trmnl_palette": self.trmnl_palette,
+            "trmnl_black_level": self.trmnl_black_level,
+            "trmnl_white_level": self.trmnl_white_level,
+            "trmnl_invert": self.trmnl_invert,
+            # TRMNL Schedule
+            "trmnl_schedule_enabled": self.trmnl_schedule_enabled,
+            "trmnl_schedule_interval": self.trmnl_schedule_interval,
+            "trmnl_last_sent": self.trmnl_last_sent,
             "pages": [p.to_dict() for p in self.pages],
         }
 
@@ -378,6 +406,37 @@ class DeviceConfig:
         except (TypeError, ValueError):
             current_page = 0
 
+        # Parse TRMNL settings with safe defaults
+        trmnl_enabled = bool(data.get("trmnl_enabled", False))
+        trmnl_webhook_url = data.get("trmnl_webhook_url")
+        trmnl_api_key = data.get("trmnl_api_key")
+        trmnl_dithering_method = str(data.get("trmnl_dithering_method", "floyd-steinberg"))
+        if trmnl_dithering_method not in ("floyd-steinberg", "none"):
+            trmnl_dithering_method = "floyd-steinberg"
+        trmnl_palette = str(data.get("trmnl_palette", "gray-4"))
+        if trmnl_palette not in ("bw", "gray-4", "gray-16", "gray-256"):
+            trmnl_palette = "gray-4"
+        try:
+            trmnl_black_level = int(data.get("trmnl_black_level", 0))
+            trmnl_black_level = max(0, min(100, trmnl_black_level))
+        except (TypeError, ValueError):
+            trmnl_black_level = 0
+        try:
+            trmnl_white_level = int(data.get("trmnl_white_level", 100))
+            trmnl_white_level = max(0, min(100, trmnl_white_level))
+        except (TypeError, ValueError):
+            trmnl_white_level = 100
+        trmnl_invert = bool(data.get("trmnl_invert", False))
+
+        # Parse TRMNL schedule settings
+        trmnl_schedule_enabled = bool(data.get("trmnl_schedule_enabled", False))
+        try:
+            trmnl_schedule_interval = int(data.get("trmnl_schedule_interval", 5))
+            trmnl_schedule_interval = max(1, trmnl_schedule_interval)  # Minimum 1 minute
+        except (TypeError, ValueError):
+            trmnl_schedule_interval = 5
+        trmnl_last_sent = data.get("trmnl_last_sent")  # ISO string or None
+
         cfg = DeviceConfig(
             device_id=str(data.get("device_id", "")),
             api_token=str(data.get("api_token", "")),
@@ -398,6 +457,19 @@ class DeviceConfig:
             no_refresh_end_hour=no_refresh_end_hour,
             daily_refresh_enabled=bool(data.get("daily_refresh_enabled", False)),
             daily_refresh_time=str(data.get("daily_refresh_time", "08:00")),
+            # TRMNL Integration
+            trmnl_enabled=trmnl_enabled,
+            trmnl_webhook_url=trmnl_webhook_url,
+            trmnl_api_key=trmnl_api_key,
+            trmnl_dithering_method=trmnl_dithering_method,
+            trmnl_palette=trmnl_palette,
+            trmnl_black_level=trmnl_black_level,
+            trmnl_white_level=trmnl_white_level,
+            trmnl_invert=trmnl_invert,
+            # TRMNL Schedule
+            trmnl_schedule_enabled=trmnl_schedule_enabled,
+            trmnl_schedule_interval=trmnl_schedule_interval,
+            trmnl_last_sent=trmnl_last_sent,
         )
         cfg.ensure_pages()
         return cfg

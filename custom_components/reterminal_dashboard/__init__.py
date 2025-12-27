@@ -22,6 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .http_api import async_register_http_views
 from .panel import ReTerminalDashboardPanelView, ReTerminalDashboardFontView
+from .scheduler import async_start_scheduler, async_stop_scheduler
 from .services import async_register_services, async_unregister_services
 from .storage import DashboardStorage
 from .models import DashboardState, DeviceConfig, PageConfig, WidgetConfig
@@ -161,6 +162,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_register_http_views(hass, storage)
     _LOGGER.info("%s: HTTP API views registered", DOMAIN)
 
+    # Register services (set_page, next_page, prev_page, send_to_trmnl)
+    async_register_services(hass, storage)
+    _LOGGER.info("%s: Services registered", DOMAIN)
+
+    # Start the TRMNL scheduler (auto-sends based on per-device intervals)
+    async_start_scheduler(hass)
+
     # Register the embedded editor panel backend view
     hass.http.register_view(ReTerminalDashboardPanelView(hass))
     _LOGGER.info("%s: Panel view registered at /reterminal-dashboard", DOMAIN)
@@ -206,11 +214,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     _LOGGER.info("%s: Unloading config entry %s", DOMAIN, entry.entry_id)
 
-    # For now: if all entries are removed, clean up services.
+    # For now: if all entries are removed, clean up services and scheduler.
     entries = hass.config_entries.async_entries(DOMAIN)
     if len(entries) <= 1:
+        async_stop_scheduler()
         async_unregister_services(hass)
-        _LOGGER.debug("%s: Unregistered services (last entry unloaded)", DOMAIN)
+        _LOGGER.debug("%s: Unregistered services and scheduler (last entry unloaded)", DOMAIN)
     
     # Remove the sidebar panel
     try:

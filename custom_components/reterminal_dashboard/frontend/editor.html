@@ -947,6 +947,125 @@
             </div>
           </div>
         </div>
+
+        <!-- TRMNL Integration Section -->
+        <div style="border-top:1px solid var(--border-subtle); margin-top:16px; padding-top:16px;">
+          <div class="prop-label" style="display:flex; align-items:center; gap:8px;">
+            <span>📡 TRMNL Integration</span>
+            <span style="font-size:10px; background:var(--accent); color:white; padding:2px 6px; border-radius:4px;">NEW</span>
+          </div>
+          <div style="font-size:10px; color:var(--muted); margin-bottom:12px;">
+            Send your designs directly to TRMNL e-ink displays without flashing firmware.
+          </div>
+
+          <div class="field">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input id="trmnlEnabled" type="checkbox" />
+              <span style="font-size:var(--fs-sm); font-weight:600;">Enable TRMNL Export</span>
+            </label>
+          </div>
+
+          <div id="trmnlSettingsContainer" style="display:none; margin-top:12px;">
+            <div class="field">
+              <div class="prop-label">Webhook URL</div>
+              <input id="trmnlWebhookUrl" class="prop-input" type="url"
+                placeholder="https://usetrmnl.com/api/custom_plugins/xxx" />
+              <div style="font-size:10px; color:var(--muted); margin-top:4px;">
+                Get this from your TRMNL device settings
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="prop-label">API Key (Optional)</div>
+              <input id="trmnlApiKey" class="prop-input" type="password"
+                placeholder="Optional Bearer token" />
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+              <div class="field">
+                <div class="prop-label">Dithering Method</div>
+                <select id="trmnlDitheringMethod" class="prop-input">
+                  <option value="floyd-steinberg">Floyd-Steinberg (Recommended)</option>
+                  <option value="none">Threshold (No dither)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <div class="prop-label">Grayscale Palette</div>
+                <select id="trmnlPalette" class="prop-input">
+                  <option value="gray-4">4 Grays (TRMNL default)</option>
+                  <option value="bw">Black & White only</option>
+                  <option value="gray-16">16 Grays</option>
+                  <option value="gray-256">256 Grays</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+              <div class="field">
+                <div class="prop-label">Black Level (0-100)</div>
+                <input id="trmnlBlackLevel" class="prop-input" type="number"
+                  min="0" max="100" value="0" />
+              </div>
+
+              <div class="field">
+                <div class="prop-label">White Level (0-100)</div>
+                <input id="trmnlWhiteLevel" class="prop-input" type="number"
+                  min="0" max="100" value="100" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input id="trmnlInvert" type="checkbox" />
+                <span style="font-size:var(--fs-sm);">Invert colors (white on black)</span>
+              </label>
+            </div>
+
+            <!-- Schedule Settings -->
+            <div style="border-top:1px solid var(--border-subtle); margin-top:12px; padding-top:12px;">
+              <div class="prop-label" style="font-weight:600; margin-bottom:8px;">⏰ Auto Schedule</div>
+              <div class="field">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                  <input id="trmnlScheduleEnabled" type="checkbox" />
+                  <span style="font-size:var(--fs-sm);">Enable scheduled updates</span>
+                </label>
+              </div>
+
+              <div id="trmnlScheduleSettings" style="display:none; margin-top:8px;">
+                <div class="field">
+                  <div class="prop-label">Update Interval</div>
+                  <select id="trmnlScheduleInterval" class="prop-input">
+                    <option value="1">Every 1 minute</option>
+                    <option value="5" selected>Every 5 minutes</option>
+                    <option value="10">Every 10 minutes</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every 1 hour</option>
+                    <option value="120">Every 2 hours</option>
+                    <option value="360">Every 6 hours</option>
+                    <option value="720">Every 12 hours</option>
+                    <option value="1440">Every 24 hours</option>
+                  </select>
+                  <div style="font-size:10px; color:var(--muted); margin-top:4px;">
+                    Requires HA automation calling <code>reterminal_dashboard.send_to_trmnl</code> every minute
+                  </div>
+                </div>
+                <div id="trmnlLastSent" style="font-size:10px; color:var(--muted); margin-top:8px;"></div>
+              </div>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-top:12px;">
+              <button id="trmnlPreviewBtn" class="btn btn-secondary" style="flex:1;">
+                👁 Preview Dithered
+              </button>
+              <button id="trmnlSendBtn" class="btn btn-secondary"
+                style="flex:1; background:var(--accent); color:white;">
+                📡 Send to TRMNL
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="modal-actions">
         <button id="deviceSettingsSave" class="btn btn-secondary">Apply Settings</button>
@@ -1180,6 +1299,7 @@
   <script src="js/io/hardware_generators.js"></script>
   <script src="js/io/yaml_export.js"></script>
   <script src="js/io/yaml_export_lvgl.js"></script>
+  <script src="js/io/trmnl.js"></script>
   <script src="js/ui/device_settings.js"></script>
   <script src="js/ui/editor_settings.js"></script>
   <script src="js/ui/llm_prompt.js"></script>

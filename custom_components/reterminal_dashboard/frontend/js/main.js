@@ -67,6 +67,14 @@ class App {
             this.layoutManager.init();
         }
 
+        // Initialize TRMNL Integration
+        if (typeof initTrmnlSettings === 'function') {
+            initTrmnlSettings();
+        }
+        if (typeof initTrmnlHeaderButton === 'function') {
+            initTrmnlHeaderButton();
+        }
+
         // Bind global buttons
         this.bindGlobalButtons();
 
